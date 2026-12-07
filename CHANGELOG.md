@@ -7,19 +7,64 @@ How to update: see [INSTALL.md](INSTALL.md#quick-install) (or [from source](INST
 ## [Unreleased]
 
 ### Added
+- The workspace tree shows the branch each repository and worktree has checked
+  out as a badge (the commit, for a detached HEAD). Turn it off in
+  Settings › Workspaces › Show the current branch.
+
+## [0.10.1] - 2026-12-07
+
+### Fixed
+- Double-clicking a remote branch in the list that opens when you hover a
+  commit's badges now checks out and pulls that branch. Before, the
+  double-click acted on the whole commit: when the checked-out branch sat on
+  the same commit nothing happened, and when another local branch did, that
+  one was checked out without pulling.
+- A branch checked out in the main worktree can now be deleted from another
+  worktree's tab (history and sidebar menu). Before, its menu had no Delete
+  item, since the main worktree can't be removed and git won't delete a
+  checked-out branch. Delete now asks first, then leaves the main worktree on
+  the same commit without a branch (its files and changes stay) and deletes
+  the branch.
+- A tab showing a worktree that is removed elsewhere (in a terminal, or by
+  an agent cleaning up its worktree) now moves to the main worktree it was
+  made from, instead of showing an empty "No commits yet" repository. If
+  the main worktree is already open in another tab, that tab comes to the
+  front and this one closes.
+
+## [0.10.0] - 2026-11-27
+
+### Changed
+- Staging the file whose diff is open (with "Stage" on its row, the context
+  menu or a double-click) now opens the next unstaged file, the one below it
+  or else the one above, so you can work down the list. Once nothing is left
+  to stage, the diff stays on the staged file. "Unstage" does the same in
+  "Staged files", and "Mark Resolved" moves on to the next conflict.
+
+## [0.9.0] - 2026-11-27
+
+### Added
 - Another worktree's "// WIP" row in the history can now be clicked: the
   right panel lists its uncommitted files (click one for the diff) with
   "Open Worktree in New Tab" and "Open Here". Read-only, since staging and
   committing happen in the worktree's own tab. Double-clicking the row
   switches to that worktree.
-- The workspace tree shows the branch each repository and worktree has checked
-  out as a badge (the commit, for a detached HEAD). Turn it off in
-  Settings › Workspaces › Show the current branch.
 - Stashes show in the history graph, as a dashed box with a tray just above
   the commit they were made on, with their message, branch and date. Click
   one for its files and Pop / Apply / Delete; right-click for the same and
   to copy its name. One on a commit whose branch went on gets a lane of its
   own, so the branch's line stays solid.
+
+### Fixed
+- Remote branches tracked by a local branch with a different name (e.g.
+  `feat/x` tracking `origin/development`) now keep their own badge in the
+  history graph instead of folding into the local branch's badge.
+- The "+" in a task's "Repos" row sits level with the repository chips, as
+  a round chip of the same height, and both it and a chip's × highlight
+  while hovered.
+- Pushing a branch that follows a remote branch with another name now
+  suggests a new remote branch of its own name first. Pushing to the
+  followed branch (e.g. development) is the second choice, so a slip of
+  Return no longer lands commits on a shared branch.
 
 ## [0.8.0] - 2026-11-17
 

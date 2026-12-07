@@ -321,7 +321,10 @@ How it stays light:
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. See
+Bug reports, ideas and pull requests are welcome — use
+[Discussions](https://github.com/michael-smao/git-cowork/discussions) for
+questions, ideas or general feedback, and
+[Issues](https://github.com/michael-smao/git-cowork/issues) for bugs. See
 [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines and debug flags, and
 [PLAN.md](PLAN.md) for the design and roadmap. Please follow the
 [code of conduct](CODE_OF_CONDUCT.md), and report security problems

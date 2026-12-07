@@ -180,7 +180,8 @@ struct WorkspaceColumn: View {
                 // A repository's ↑ counts every branch with commits to push, not just the one checked out.
                 let branches = node.kind == .repo ? LiveRepos.shared.unpushed(node.id) ?? unpushed[node.id] : nil
                 if info != nil || branches != nil {
-                    WorktreeBadges(info: info ?? WorktreeInfo(), unpushed: branches)
+                    let badges = WorktreeBadges(info: info ?? WorktreeInfo(), unpushed: branches)
+                    if !badges.isEmpty { SidebarTrailing { badges } }
                 }
             }
         }

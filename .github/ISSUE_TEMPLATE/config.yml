@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Questions, ideas & feedback
+    url: https://github.com/michael-smao/git-cowork/discussions
+    about: Ask a question, share an idea, or talk about how you use git-cowork.
   - name: Report a security problem
     url: https://github.com/michael-smao/git-cowork/security/advisories/new
     about: Please report security issues privately, not as a public issue.

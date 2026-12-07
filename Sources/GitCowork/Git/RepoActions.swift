@@ -9,15 +9,16 @@ extension RepoModel {
     /// is shown in plain words with next steps (RepoProblems), unless `quiet`
     /// (a sheet shows `lastProblem` inline instead). When the command left
     /// conflicts to resolve, Changes opens instead: its banner says what to do.
+    /// `dir` runs it in another worktree of the repository instead of this one.
     @discardableResult
-    func perform(_ label: String, _ args: [String], okCodes: Set<Int32> = [0], quiet: Bool = false) async -> Bool {
+    func perform(_ label: String, _ args: [String], okCodes: Set<Int32> = [0], quiet: Bool = false, in dir: URL? = nil) async -> Bool {
         await waitForAutoFetch()
         await waitUntilIdle()
         guard beginBusy(label) else { return false }
         defer { endBusy(label) }
         if !UndoRecord.survives(args) { lastUndo = nil }
         do {
-            try await git.run(args, in: root, logged: true, okCodes: okCodes)
+            try await git.run(args, in: dir ?? root, logged: true, okCodes: okCodes)
             await refresh()
             if args.contains("--autostash"), !status.conflicted.isEmpty { showAutostashConflict() }
             return true
@@ -232,21 +233,24 @@ extension RepoModel {
 
     /// The branch follows a remote branch with another name: push there, or
     /// to a new remote branch of the same name that it follows from now on.
+    /// The new branch is the default: such an upstream usually comes from
+    /// branching off a remote branch (`checkout -b fix origin/development`),
+    /// and a slip onto a shared branch is the worse mistake.
     private func askPushTarget(branch: String, upstream: String, remote: String, upstreamBranch: String, force: Bool) {
         confirmation = Confirmation(
             title: String(localized: "Where should \(branch) go?"),
             message: String(localized: "\(branch) follows \(upstream), a branch with another name. Push your commits there, or to a new branch \(remote)/\(branch) that it follows from now on."),
-            confirmTitle: String(localized: "Push to \(upstream)"),
+            confirmTitle: String(localized: "Push as \(remote)/\(branch)"),
             destructive: false,
-            action: { [weak self] in
+            action: { [weak self] in await self?.push(branch: branch, to: remote, as: branch) },
+            alternativeTitle: String(localized: "Push to \(upstream)"),
+            alternative: { [weak self] in
                 guard let self else { return }
                 var args = ["push"]
                 if force { args.append("--force-with-lease") }
                 args += ["--end-of-options", remote, "refs/heads/\(branch):refs/heads/\(upstreamBranch)"]
                 if await perform(force ? "Force push" : "Push", args) { noteRemoteAction(fetched: false, succeeded: true) }
-            },
-            alternativeTitle: String(localized: "Push as \(remote)/\(branch)"),
-            alternative: { [weak self] in await self?.push(branch: branch, to: remote, as: branch) }
+            }
         )
     }
 
@@ -421,14 +425,33 @@ extension RepoModel {
         Task { await confirmDeleteLocalBranch(ref) }
     }
 
+    /// Deletes a branch the main worktree has checked out, from another
+    /// worktree's tab. The main worktree can't be removed and git won't delete
+    /// a checked-out branch, so the main worktree first lets go of it: it stays
+    /// on the same commit without a branch, files and changes untouched.
+    func deleteBranchCheckedOutInMainWorktree(_ ref: Ref, worktree wt: Worktree) {
+        guard case .detachMainWorktree = LocalBranchRemoval.resolve(isHead: false, otherWorktree: wt),
+              wt.branch == ref.name, !sidebarIsCurrent(wt) else { return }
+        Task { await confirmDeleteLocalBranch(ref, detaching: wt) }
+    }
+
     /// Always asks first. Says how many commits exist only on the branch, and
-    /// offers deleting its remote branch too.
-    private func confirmDeleteLocalBranch(_ ref: Ref) async {
+    /// offers deleting its remote branch too. `detaching`: the main worktree
+    /// that has the branch checked out and switches to a detached HEAD first.
+    private func confirmDeleteLocalBranch(_ ref: Ref, detaching wt: Worktree? = nil) async {
         var message = await commitsOnlyOnBranchMessage(ref)
+        if let wt {
+            message = String(localized: "\(ref.name) is checked out in the main worktree \(wt.path). It stays on the same commit there, without a branch (detached HEAD). Its files and uncommitted changes stay as they are.")
+                + " " + message
+        }
         message += " " + L("Edit > Undo brings the branch back until you run another git command.")
         let remote = ref.upstream.flatMap { up in remoteBranch(fullName: up) != nil && !ref.upstreamGone ? up : nil }
         let deleteLocal: () async -> Void = { [weak self] in
-            guard let self, await perform("Delete branch", ["branch", "-D", ref.name]) else { return }
+            guard let self else { return }
+            if let wt {
+                guard await perform("Delete branch", ["switch", "--detach"], in: URL(fileURLWithPath: wt.path)) else { return }
+            }
+            guard await perform("Delete branch", ["branch", "-D", ref.name]) else { return }
             recordDeletedBranch(ref)
         }
         var c = Confirmation(title: String(localized: "Delete \(ref.name)?"), message: message,
@@ -606,6 +629,44 @@ extension RepoModel {
         } else {
             return await perform("Unstage", ["restore", "--staged", "--"] + paths)
         }
+    }
+
+    /// Stage on an unstaged row, Unstage on a staged one, Mark Resolved on a
+    /// conflict. `shown` is every file row of the Changes panel in the order on
+    /// screen. When the open diff is one of `changes`, it moves on to the file
+    /// below it in its list (above it at the end), so you can work down the
+    /// list. With nothing left there it follows the file to its new list.
+    func toggleStaged(_ changes: [FileChange], shown: [FileChange]) async {
+        let other = changes.filter { $0.area != .staged }
+        // A partially staged file has a row in both lists; selecting both
+        // means "stage it", not "stage, then unstage everything".
+        let otherPaths = Set(other.map(\.path))
+        let staged = changes.filter { $0.area == .staged && !otherPaths.contains($0.path) }
+        let open: FileChange? = if case .working(let f) = openDiff { f } else { nil }
+        let next = open.flatMap { Self.file(after: $0, leaving: other + staged, in: shown) }
+        if !other.isEmpty { await stage(other) }
+        if !staged.isEmpty { await unstage(staged) }
+        // Only if the file really left its list and nothing else was opened meanwhile.
+        guard let open, let next, case .working(let now) = openDiff, now.path == open.path else { return }
+        let st = status
+        let all = st.conflicted + st.unstaged + st.untracked + st.staged
+        guard !all.contains(where: { $0.id == open.id }),
+              let fresh = all.first(where: { $0.id == next.id }) else { return }
+        openDiff = .working(fresh)
+    }
+
+    /// The row to show once `moved` leave their lists: the one below `open` in
+    /// its list in `shown`, or the one above it. nil if `open` isn't moving or
+    /// is the last one left.
+    static func file(after open: FileChange, leaving moved: [FileChange], in shown: [FileChange]) -> FileChange? {
+        let movedIDs = Set(moved.map(\.id))
+        guard movedIDs.contains(open.id) else { return nil }
+        // Untracked files share the "Unstaged files" list.
+        func list(_ a: ChangeArea) -> ChangeArea { a == .untracked ? .unstaged : a }
+        let rows = shown.filter { list($0.area) == list(open.area) }
+        guard let i = rows.firstIndex(where: { $0.id == open.id }) else { return nil }
+        let stays = { (f: FileChange) in !movedIDs.contains(f.id) }
+        return rows[(i + 1)...].first(where: stays) ?? rows[..<i].last(where: stays)
     }
 
     func unstageAll() async {

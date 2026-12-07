@@ -6,6 +6,8 @@ How to update: see [INSTALL.md](INSTALL.md#quick-install) (or [from source](INST
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-07
+
 ### Fixed
 - Double-clicking a remote branch in the list that opens when you hover a
   commit's badges now checks out and pulls that branch. Before, the
